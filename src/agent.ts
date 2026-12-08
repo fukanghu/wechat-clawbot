@@ -1,6 +1,6 @@
 import { App, requestUrl } from "obsidian";
 import { Settings } from "./settings";
-import { TOOLS, executeTool } from "./tools";
+import { toolsFor, executeTool } from "./tools";
 import { AgentMessage, runToolLoop } from "./loop";
 import { sanitizeDeep } from "./core";
 
@@ -15,16 +15,29 @@ export class Agent {
 
   async run(userText: string): Promise<string> {
     return runToolLoop({
-      systemPrompt: this.settings.systemPrompt,
+      systemPrompt: this.systemPrompt(),
       userText,
       maxRounds: this.settings.maxToolRounds,
       chat: (messages, useTools) => this.chat(messages, useTools),
-      runTool: (name, args) => executeTool(this.app, name, args),
+      runTool: (name, args) =>
+        executeTool(this.app, name, args, this.settings),
       log: (message, detail) => {
         if (detail === undefined) console.log(`[clawbot] ${message}`);
         else console.log(`[clawbot] ${message}`, detail);
       },
     });
+  }
+
+  /** 配置了联网搜索时，给系统提示词补一段能力说明。 */
+  private systemPrompt(): string {
+    const base = this.settings.systemPrompt;
+    if (!String(this.settings.searchApiKey ?? "").trim()) return base;
+    return (
+      `${base}\n\n` +
+      "补充能力：你可以调用 web_search 联网搜索实时信息（天气、新闻、汇率、赛事等）。" +
+      "遇到需要最新信息的问题，先搜索再回答，并在回复末尾附上来源链接；" +
+      "不要凭空编造搜索结果。与笔记相关的事情仍然优先使用 Vault 工具。"
+    );
   }
 
   private async chat(
@@ -46,7 +59,7 @@ export class Agent {
       temperature: this.settings.temperature,
     };
     if (useTools) {
-      body.tools = TOOLS;
+      body.tools = toolsFor(this.settings);
       body.tool_choice = "auto";
     } else {
       // 收尾时禁用工具，确保模型只能给文字答复。

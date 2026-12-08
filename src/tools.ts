@@ -1,4 +1,6 @@
 import { App, TFile } from "obsidian";
+import type { Settings } from "./settings";
+import { webSearch } from "./search";
 import { clamp, normalizeVaultPath, sliceSafe } from "./core";
 
 /** OpenAI 兼容的函数调用 schema。 */
@@ -106,6 +108,39 @@ export const TOOLS = [
     },
   },
 ] as const;
+
+/** 只有配置了搜索 API Key 时才把联网工具交给模型。 */
+export const WEB_SEARCH_TOOL = {
+  type: "function",
+  function: {
+    name: "web_search",
+    description:
+      "联网搜索实时信息，例如天气、新闻、汇率、赛事、最新资料。返回标题、链接和摘要。需要引用来源时使用。",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "搜索关键词，尽量具体，例如“北京 今天天气”",
+        },
+        limit: {
+          type: "number",
+          description: "最多返回多少条结果，默认 5，最大 10",
+        },
+      },
+      required: ["query"],
+    },
+  },
+} as const;
+
+/** 根据设置返回本次请求可用的工具列表。 */
+export function toolsFor(settings: Settings): any[] {
+  const tools: any[] = [...TOOLS];
+  if (String(settings.searchApiKey ?? "").trim()) {
+    tools.push(WEB_SEARCH_TOOL);
+  }
+  return tools;
+}
 
 function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -263,6 +298,7 @@ export async function executeTool(
   app: App,
   name: string,
   rawArgs: string,
+  settings?: Settings,
 ): Promise<string> {
   let args: any = {};
   if (rawArgs && rawArgs.trim()) {
@@ -287,6 +323,9 @@ export async function executeTool(
         return await appendNote(app, args);
       case "write_note":
         return await writeNote(app, args);
+      case "web_search":
+        if (!settings) return "联网搜索未配置。";
+        return await webSearch(settings, args);
       default:
         return `未知工具：${name}`;
     }

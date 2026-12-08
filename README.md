@@ -18,6 +18,7 @@ iLink / ClawBot 消息通道。
 
 - 通道：`ilinkai.weixin.qq.com`，纯 HTTP/JSON，长轮询（出站），**不需要公网 IP、隧道或回调地址**。
 - 模型：任何 OpenAI 兼容接口（DeepSeek / 通义 / OpenAI / 本地 Ollama…）。
+- 联网搜索（可选）：配置搜索 API Key 后，助手多一个 `web_search` 工具，可以查天气、新闻等实时信息。
 - 数据：笔记只在本机，模型请求只带当前指令和必要上下文。
 
 ## 安装
@@ -65,6 +66,9 @@ iLink / ClawBot 消息通道。
 | 允许的微信用户 ID | 留空=允许所有能给 bot 发消息的人；建议填自己 |
 | 指令流水账 | 是否把每条指令和回复追加到日志笔记，默认开启 |
 | 日志目录 | 每天一个文件，默认 `微信助手/2026-12-08.md` |
+| 搜索服务 | Tavily / Serper / Brave / 博查，默认 Tavily |
+| 搜索 API Key | 填了才启用联网搜索；只存本机 |
+| 每次结果条数 | 默认 5，最大 10 |
 
 ## 连接微信
 
@@ -81,6 +85,26 @@ iLink / ClawBot 消息通道。
 - 「搜一下项目排期，告诉我最近改了哪些」
 - 「在 读书笔记/原则.md 末尾追加：决策要可逆」
 - 直接发语音，微信会先转成文字再下发。
+
+## 联网搜索（可选）
+
+默认关闭。在设置里选一个搜索服务并填上 API Key 后，模型会多一个 `web_search`
+工具，遇到实时信息会先搜再答，并附来源链接。
+
+支持的搜索服务和申请入口：
+
+| 服务 | 入口 | 备注 |
+|---|---|---|
+| Tavily | https://tavily.com | 默认，专为 LLM 设计，有免费额度 |
+| Serper | https://serper.dev | 基于 Google 结果 |
+| Brave Search | https://brave.com/search/api/ | 独立索引 |
+| 博查 Bocha | https://open.bochaai.com | 中文内容更友好 |
+
+- 搜索词会发送给所选服务商；笔记内容不会自动上传，只有模型主动发起的 `query`。
+- Key 存在本机插件数据里（`.obsidian/plugins/wechat-clawbot/data.json`）。
+- 不填 Key 时，工具不会交给模型，行为与旧版本完全一致。
+- 结果条数越多，回传给模型的上下文越长，建议保持 5 条左右。
+- 示例：「北京今天天气怎么样」「搜一下这周 AI 行业新闻」。
 
 ## 指令流水账
 
@@ -134,6 +158,7 @@ iLink / ClawBot 消息通道。
 │   ├── ilink.ts         # 把 Obsidian requestUrl 注入 core
 │   ├── agent.ts         # OpenAI 兼容 function-calling agent
 │   ├── tools.ts         # Vault 读写工具
+│   ├── search.ts        # 可选联网搜索（Tavily / Serper / Brave / 博查）
 │   ├── journal.ts       # 指令流水账写入
 │   ├── settings.ts      # 设置页
 │   └── login-modal.ts   # 扫码登录
@@ -182,7 +207,7 @@ gh release create v0.1.0 \
 
 ## 测试覆盖
 
-`npm test` 不启动 Obsidian，直接用 Node 跑 30 项检查：
+`npm test` 不启动 Obsidian，直接用 Node 跑 33 项检查：
 
 - 协议版本编码、`X-WECHAT-UIN` 生成
 - 文本/语音/图片/文件消息解析
@@ -196,3 +221,4 @@ gh release create v0.1.0 \
 - agent 循环：工具调用、重复调用拦截、轮数上限后强制文字作答
 - 流水账：按天路径、时间补零、多行指令缩进、失败记录、CRLF 规范化
 - emoji 安全：截断 / 切块不劈开代理对，落单代理项会被替换
+- 联网搜索结果：HTML 清洗、标题/链接/摘要/答案格式

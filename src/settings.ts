@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type WeChatClawBotPlugin from "./main";
+import { SEARCH_PROVIDERS, type SearchProvider } from "./search";
 
 export interface Settings {
   apiBaseUrl: string;
@@ -12,6 +13,9 @@ export interface Settings {
   autoConnect: boolean;
   journalEnabled: boolean;
   journalFolder: string;
+  searchProvider: SearchProvider;
+  searchApiKey: string;
+  searchMaxResults: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +43,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoConnect: true,
   journalEnabled: true,
   journalFolder: "微信助手",
+  searchProvider: "tavily",
+  searchApiKey: "",
+  searchMaxResults: 5,
 };
 
 export class WeChatClawBotSettingTab extends PluginSettingTab {
@@ -152,6 +159,57 @@ export class WeChatClawBotSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+
+    // ---- 联网搜索 ----
+    containerEl.createEl("h3", { text: "联网搜索（可选）" });
+
+    new Setting(containerEl)
+      .setName("搜索服务")
+      .setDesc("配置 API Key 后，助手会多出一个 web_search 工具，可以查天气、新闻和实时资料。")
+      .addDropdown((dropdown) => {
+        for (const provider of SEARCH_PROVIDERS) {
+          dropdown.addOption(provider.value, provider.label);
+        }
+        dropdown
+          .setValue(this.plugin.settings.searchProvider)
+          .onChange(async (value) => {
+            this.plugin.settings.searchProvider = value as SearchProvider;
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("搜索 API Key")
+      .setDesc("留空表示不启用联网搜索。Key 只保存在本机插件数据里。")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text
+          .setPlaceholder("填写后启用联网搜索")
+          .setValue(this.plugin.settings.searchApiKey)
+          .onChange(async (value) => {
+            this.plugin.settings.searchApiKey = value.trim();
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("每次结果条数")
+      .setDesc("默认 5 条；条数越多，回传给模型的上下文越长。")
+      .addSlider((slider) =>
+        slider
+          .setLimits(1, 10, 1)
+          .setValue(this.plugin.settings.searchMaxResults)
+          .setDynamicTooltip()
+          .onChange(async (value) => {
+            this.plugin.settings.searchMaxResults = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    const searchHelp = containerEl.createDiv({ cls: "wechat-clawbot-muted" });
+    searchHelp.createEl("p", {
+      text: "申请入口：Tavily（tavily.com）、Serper（serper.dev）、Brave Search API（brave.com/search/api）、博查（open.bochaai.com）。",
+    });
 
     // ---- 行为 ----
     containerEl.createEl("h3", { text: "行为" });

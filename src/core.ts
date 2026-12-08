@@ -570,3 +570,46 @@ export function normalizeVaultPath(
   if (!opts.folder && !/\.md$/i.test(p)) p += ".md";
   return p;
 }
+
+/** 搜索结果里的高亮标签（<strong>、<em> 等）去掉，只留纯文本。 */
+export function stripHtml(text: unknown): string {
+  return String(text ?? "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .trim();
+}
+
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+function clipText(text: unknown, max: number): string {
+  const s = stripHtml(text).replace(/\s+/g, " ").trim();
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/** 把归一化后的搜索结果的格式化成给模型看的 Markdown。 */
+export function formatSearchResults(
+  query: string,
+  results: SearchResult[],
+  answer = "",
+): string {
+  if (!results.length && !answer) {
+    return `没有搜到与「${query}」相关的结果。可以换个关键词再试。`;
+  }
+  const blocks: string[] = [];
+  if (answer) blocks.push(`摘要：${clipText(answer, 500)}`);
+  results.forEach((r, i) => {
+    const lines = [`${i + 1}. ${r.title}`, `   ${r.url}`];
+    if (r.snippet) lines.push(`   ${r.snippet}`);
+    blocks.push(lines.join("\n"));
+  });
+  return `## 联网搜索结果：${query}\n\n${blocks.join("\n\n")}`;
+}

@@ -13,6 +13,8 @@ import {
   sliceSafe,
   sanitizeText,
   sanitizeDeep,
+  stripHtml,
+  formatSearchResults,
   formatJournalDate,
   formatJournalTime,
   formatJournalEntry,
@@ -574,4 +576,32 @@ test("journalFilePath 按天生成日志笔记路径", () => {
     "微信助手/子/2026-12-08.md",
   );
   assert.throws(() => journalFilePath("../坏", at));
+});
+
+test("stripHtml 去掉搜索结果里的高亮标签和实体", () => {
+  assert.equal(stripHtml("<b>北京</b>&nbsp;天气 &amp; 气温"), "北京 天气 & 气温");
+  assert.equal(stripHtml(undefined), "");
+});
+
+test("formatSearchResults 输出标题、链接、摘要和答案", () => {
+  const text = formatSearchResults(
+    "北京天气",
+    [
+      { title: "北京天气", url: "https://example.com/a", snippet: "多云 1℃" },
+      { title: "天气预报", url: "https://example.com/b", snippet: "" },
+    ],
+    "今天多云",
+  );
+  assert.ok(text.includes("## 联网搜索结果：北京天气"));
+  assert.ok(text.includes("摘要：今天多云"));
+  assert.ok(text.includes("1. 北京天气"));
+  assert.ok(text.includes("https://example.com/a"));
+  assert.ok(text.includes("   https://example.com/b"));
+});
+
+test("formatSearchResults 没有结果时给出提示", () => {
+  assert.equal(
+    formatSearchResults("不存在的关键词", []),
+    "没有搜到与「不存在的关键词」相关的结果。可以换个关键词再试。",
+  );
 });
