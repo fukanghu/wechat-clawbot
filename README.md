@@ -121,25 +121,39 @@ iLink / ClawBot 消息通道。
 
 ## 发布到 GitHub
 
-仓库已经带了 CI 和 Release 工作流：
+`.github/workflows/` 里带了 CI 和 Release 工作流。注意：用 `gh` 的 OAuth token
+推送工作流文件需要 **`workflow` scope**，否则 GitHub 会拒绝（报
+`refusing to allow an OAuth App to create or update workflow`）。
 
-1. 在 GitHub 新建一个空仓库（不要勾选 README）。
-2. 关联并推送：
+先补齐权限：
 
-   ```bash
-   git remote add origin git@github.com:<你的用户名>/wechat-clawbot.git
-   git push -u origin main
-   ```
+```bash
+gh auth refresh -s workflow
+```
 
-3. 打 tag 触发自动发版：
+再推送工作流：
 
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+```bash
+git add .github/workflows
+git commit -m "ci: add workflows"
+git push
+```
 
-   Actions 会跑测试、构建，并把 `main.js`、`manifest.json`、`styles.css`
-   和 zip 一起挂到 Release 上。之后别人（或你自己）直接下载 zip 解压即可。
+之后打 tag 就会自动发版：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+没有 `workflow` 权限时，也可以手动发版：
+
+```bash
+npm run package
+gh release create v0.1.0 \
+  main.js manifest.json styles.css \
+  release/wechat-clawbot-0.1.0.zip
+```
 
 ## 测试覆盖
 
