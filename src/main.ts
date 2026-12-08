@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, Settings, WeChatClawBotSettingTab } from "./settings"
 import { ILinkClient, Session, extractInboundText, splitText } from "./ilink";
 import { Agent } from "./agent";
 import { LoginModal } from "./login-modal";
+import { appendJournal } from "./journal";
 
 interface PersistedData {
   settings?: Partial<Settings>;
@@ -208,26 +209,49 @@ export default class WeChatClawBotPlugin extends Plugin {
     }
 
     const client = new ILinkClient(session);
+    let reply = "";
+    let failure = "";
 
     try {
-      const reply = await withTimeout(
+      reply = await withTimeout(
         new Agent(this.app, this.settings).run(text),
         180_000,
         "模型响应超时（180 秒），请稍后再试，或把指令拆小一点。",
       );
       await this.sendReply(client, from, contextToken, reply);
     } catch (e) {
+      failure = errMsg(e);
       console.error("[clawbot] 处理失败：", e);
       try {
         await this.sendReply(
           client,
           from,
           contextToken,
-          `处理失败：${errMsg(e)}`,
+          `处理失败：${failure}`,
         );
       } catch (sendErr) {
         console.error("[clawbot] 错误提示也发送失败：", sendErr);
       }
+    }
+
+    await this.writeJournal(text, reply, failure);
+  }
+
+  /** 指令流水账：只记录，不参与对话上下文。 */
+  private async writeJournal(
+    userText: string,
+    reply: string,
+    failure: string,
+  ): Promise<void> {
+    if (!this.settings.journalEnabled) return;
+    try {
+      await appendJournal(this.app, this.settings.journalPath, {
+        userText,
+        reply: failure ? undefined : reply,
+        error: failure || undefined,
+      });
+    } catch (e) {
+      console.error("[clawbot] 写流水账失败：", e);
     }
   }
 

@@ -10,6 +10,8 @@ import {
   splitText,
   normalizeVaultPath,
   clamp,
+  formatJournalStamp,
+  formatJournalEntry,
   ILinkClient,
   setHttp,
   FIXED_BASE_URL,
@@ -458,4 +460,46 @@ test("runToolLoop 模型返回为空会抛错", async () => {
       }),
     /模型返回为空/,
   );
+});
+
+test("formatJournalStamp 输出本地时间并补零", () => {
+  const at = new Date(2026, 11, 8, 9, 5, 3);
+  assert.equal(formatJournalStamp(at), "2026-12-08 09:05:03");
+});
+
+test("formatJournalEntry 记录多行指令和回复", () => {
+  const at = new Date(2026, 11, 8, 14, 3, 9);
+  const out = formatJournalEntry({
+    at,
+    userText: "第一行\n第二行\n\n第四行",
+    reply: "已写入。",
+  });
+  const lines = out.split("\n");
+
+  assert.equal(lines[0], "## 2026-12-08 14:03:09");
+  assert.equal(lines[1], "- 我：第一行");
+  assert.equal(lines[2], "  第二行");
+  assert.equal(lines[3], "  ");
+  assert.equal(lines[4], "  第四行");
+  assert.equal(lines[5], "- 助手：已写入。");
+  assert.ok(out.endsWith("\n\n"));
+});
+
+test("formatJournalEntry 失败时记录错误而不是回复", () => {
+  const out = formatJournalEntry({
+    at: new Date(2026, 0, 1, 0, 0, 0),
+    userText: "记一下",
+    error: "模型接口 500",
+  });
+  assert.ok(out.includes("- 结果：处理失败：模型接口 500"));
+  assert.ok(!out.includes("- 助手："));
+});
+
+test("formatJournalEntry 规范化 CRLF", () => {
+  const out = formatJournalEntry({
+    at: new Date(2026, 0, 1, 0, 0, 0),
+    userText: "a\r\nb",
+  });
+  assert.ok(out.includes("- 我：a\n  b"));
+  assert.ok(!out.includes("\r"));
 });

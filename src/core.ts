@@ -397,6 +397,45 @@ export function clamp(
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** 本地时间戳：YYYY-MM-DD HH:mm:ss */
+export function formatJournalStamp(date: Date): string {
+  const day = [date.getFullYear(), pad2(date.getMonth() + 1), pad2(date.getDate())].join("-");
+  const time = [pad2(date.getHours()), pad2(date.getMinutes()), pad2(date.getSeconds())].join(":");
+  return `${day} ${time}`;
+}
+
+export interface JournalEntryInput {
+  at: Date;
+  userText: string;
+  reply?: string;
+  error?: string;
+}
+
+function journalBullet(label: string, text: string): string {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.shift() ?? "";
+  const rest = lines.map((line) => `  ${line}`);
+  return [`- ${label}：${first}`, ...rest].join("\n");
+}
+
+/** 把一条指令+回复格式化成 Markdown 片段。 */
+export function formatJournalEntry(input: JournalEntryInput): string {
+  const parts = [
+    `## ${formatJournalStamp(input.at)}`,
+    journalBullet("我", input.userText),
+  ];
+  if (input.error) {
+    parts.push(journalBullet("结果", `处理失败：${input.error}`));
+  } else if (input.reply) {
+    parts.push(journalBullet("助手", input.reply));
+  }
+  return `${parts.join("\n")}\n\n`;
+}
+
 /**
  * 规范化为 Vault 相对路径。
  * - 反斜杠转正斜杠、合并重复斜杠、去掉首尾斜杠

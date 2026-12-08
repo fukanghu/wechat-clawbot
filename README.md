@@ -43,7 +43,7 @@ iLink / ClawBot 消息通道。
 
    ```bash
    npm install
-   npm test        # 20 项离线测试
+   npm test        # 24 项离线测试
    npm run build   # 生成 main.js
    npm run package # 可选：生成 release/wechat-clawbot-<版本>.zip
    ```
@@ -63,6 +63,8 @@ iLink / ClawBot 消息通道。
 | 模型名称 | 例如 `deepseek-chat` |
 | 系统提示词 | 助手身份与操作规则 |
 | 允许的微信用户 ID | 留空=允许所有能给 bot 发消息的人；建议填自己 |
+| 指令流水账 | 是否把每条指令和回复追加到日志笔记，默认开启 |
+| 日志笔记路径 | 默认 `微信助手/日志.md`，不存在会自动创建 |
 
 ## 连接微信
 
@@ -79,6 +81,22 @@ iLink / ClawBot 消息通道。
 - 「搜一下项目排期，告诉我最近改了哪些」
 - 「在 读书笔记/原则.md 末尾追加：决策要可逆」
 - 直接发语音，微信会先转成文字再下发。
+
+## 指令流水账
+
+默认开启。每处理完一条消息，会把「时间 / 你的指令 / 助手回复」追加到
+`微信助手/日志.md`（路径可在设置里改）：
+
+```markdown
+## 2026-12-08 14:03:09
+- 我：把今天的会议要点记到 日记/2026-12-08.md
+- 助手：已写入 日记/2026-12-08.md（218 字符）。
+```
+
+- 只是记录，**不参与对话上下文**，助手依然不记得上一句。
+- 日志就是普通笔记，可以用 Git 管理、全文搜索、按日期回滚。
+- 写日志失败不会影响回复，只在控制台报错。
+- 关掉开关即可停止记录；已经写下的内容不会被删除。
 
 ## 重要限制
 
@@ -106,10 +124,12 @@ iLink / ClawBot 消息通道。
 ├── styles.css
 ├── src/
 │   ├── main.ts          # 插件入口、收发循环、消息分发
-│   ├── core.ts          # 纯逻辑：iLink 协议客户端、消息解析、路径规范化
+│   ├── core.ts          # 纯逻辑：iLink 协议、消息解析、路径、日志格式化
+│   ├── loop.ts          # agent 工具循环（纯逻辑，可离线测试）
 │   ├── ilink.ts         # 把 Obsidian requestUrl 注入 core
 │   ├── agent.ts         # OpenAI 兼容 function-calling agent
 │   ├── tools.ts         # Vault 读写工具
+│   ├── journal.ts       # 指令流水账写入
 │   ├── settings.ts      # 设置页
 │   └── login-modal.ts   # 扫码登录
 ├── tests/               # 离线测试（模拟 iLink 服务端）
@@ -157,7 +177,7 @@ gh release create v0.1.0 \
 
 ## 测试覆盖
 
-`npm test` 不启动 Obsidian，直接用 Node 跑 20 项检查：
+`npm test` 不启动 Obsidian，直接用 Node 跑 24 项检查：
 
 - 协议版本编码、`X-WECHAT-UIN` 生成
 - 文本/语音/图片/文件消息解析
@@ -169,3 +189,4 @@ gh release create v0.1.0 \
 - 限流错误 `ret=-2` 的 `throttled` 标记
 - 长轮询异常按 `wait` 处理、HTTP 非 2xx 抛错
 - agent 循环：工具调用、重复调用拦截、轮数上限后强制文字作答
+- 流水账格式：时间补零、多行指令缩进、失败记录、CRLF 规范化

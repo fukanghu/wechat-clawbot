@@ -10,6 +10,8 @@ export interface Settings {
   systemPrompt: string;
   allowedUserIds: string;
   autoConnect: boolean;
+  journalEnabled: boolean;
+  journalPath: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +37,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ].join("\n"),
   allowedUserIds: "",
   autoConnect: true,
+  journalEnabled: true,
+  journalPath: "微信助手/日志.md",
 };
 
 export class WeChatClawBotSettingTab extends PluginSettingTab {
@@ -177,6 +181,42 @@ export class WeChatClawBotSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+
+    // ---- 日志 ----
+    containerEl.createEl("h3", { text: "指令流水账" });
+
+    new Setting(containerEl)
+      .setName("记录每条指令和回复")
+      .setDesc(
+        "把每条微信指令和助手回复追加到一篇笔记里，方便回溯。只做记录，不参与对话上下文。",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.journalEnabled)
+          .onChange(async (value) => {
+            this.plugin.settings.journalEnabled = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("日志笔记路径")
+      .setDesc("Vault 相对路径，笔记不存在会自动创建。")
+      .addText((text) =>
+        text
+          .setPlaceholder("微信助手/日志.md")
+          .setValue(this.plugin.settings.journalPath)
+          .onChange(async (value) => {
+            this.plugin.settings.journalPath =
+              value.trim() || "微信助手/日志.md";
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    containerEl.createDiv({
+      cls: "wechat-clawbot-muted",
+      text: "注意：日志会以明文保存你的指令和助手回复，包括语音转写出来的内容。",
+    });
 
     // ---- 安全 ----
     containerEl.createEl("h3", { text: "安全" });
