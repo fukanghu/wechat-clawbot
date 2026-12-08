@@ -43,7 +43,7 @@ iLink / ClawBot 消息通道。
 
    ```bash
    npm install
-   npm test        # 13 项离线测试
+   npm test        # 20 项离线测试
    npm run build   # 生成 main.js
    npm run package # 可选：生成 release/wechat-clawbot-<版本>.zip
    ```
@@ -157,14 +157,15 @@ gh release create v0.1.0 \
 
 ## 测试覆盖
 
-`npm test` 不启动 Obsidian，直接用 Node 跑 13 项检查：
+`npm test` 不启动 Obsidian，直接用 Node 跑 20 项检查：
 
 - 协议版本编码、`X-WECHAT-UIN` 生成
 - 文本/语音/图片/文件消息解析
-- 二维码 base64 / URL / SVG / `<img>` 兼容
+- 二维码 base64 / URL / SVG / `<img>` 与 liteapp 链接本地生成
 - 长文本切块、路径规范化与 `..` 拦截
 - 登录请求的 URL / 头 / body
 - 收消息回带游标和 Bearer token
 - 发消息的 `to_user_id` / `context_token` / item 结构
 - 限流错误 `ret=-2` 的 `throttled` 标记
 - 长轮询异常按 `wait` 处理、HTTP 非 2xx 抛错
+- agent 循环：工具调用、重复调用拦截、轮数上限后强制文字作答

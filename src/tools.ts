@@ -117,11 +117,17 @@ function findFile(app: App, path: string): TFile | null {
   // Obsidian 的索引按原样大小写匹配；macOS/Windows 文件系统通常不区分大小写，
   // 模型给的路径大小写不一致时，退回一次忽略大小写的查找。
   const lower = path.toLowerCase();
-  return (
-    app.vault
-      .getMarkdownFiles()
-      .find((file) => file.path.toLowerCase() === lower) ?? null
+  const files = app.vault.getMarkdownFiles();
+  const sameCase = files.find((file) => file.path.toLowerCase() === lower);
+  if (sameCase) return sameCase;
+
+  // 模型常常漏写目录（例如只给 "2026-12-08.md"），
+  // 若去掉目录后能唯一匹配，就认为指的是同一篇笔记。
+  const suffix = `/${lower}`;
+  const matches = files.filter((file) =>
+    file.path.toLowerCase().endsWith(suffix),
   );
+  return matches.length === 1 ? matches[0] : null;
 }
 
 async function ensureFolder(app: App, filePath: string): Promise<void> {

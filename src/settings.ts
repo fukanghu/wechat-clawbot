@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: "",
   model: "deepseek-chat",
   temperature: 0.3,
-  maxToolRounds: 6,
+  maxToolRounds: 8,
   systemPrompt: [
     "你是运行在 Obsidian 里的个人笔记助手，用户通过微信给你发指令。",
     "微信消息可能来自语音转文字，偶尔有错别字或断句问题，请结合上下文理解用户意图。",
@@ -30,6 +30,8 @@ export const DEFAULT_SETTINGS: Settings = {
     "5. 不要编造笔记内容；找不到就如实说找不到。",
     "6. 除非用户明确要求，不要清空或整篇覆盖已有笔记。",
     "7. 回复用简体中文，适合在手机微信里阅读，避免大段代码和表格。",
+    "8. 同一次指令里不要重复调用相同工具、相同参数；信息已经够用就立刻回答，不要为了“更完整”反复搜索。",
+    "9. 如果用户的指令确实需要很多步骤，先完成最关键的一步，再告诉用户还差什么，不要把轮数耗尽。",
   ].join("\n"),
   allowedUserIds: "",
   autoConnect: true,
@@ -135,10 +137,10 @@ export class WeChatClawBotSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("最大工具轮数")
-      .setDesc("单条微信指令最多允许模型连续调用工具的次数，防止失控。")
+      .setDesc("单条微信指令最多允许模型连续调用工具的次数，防止失控。默认 8，复杂任务可调到 12–16。")
       .addSlider((slider) =>
         slider
-          .setLimits(1, 12, 1)
+          .setLimits(1, 20, 1)
           .setValue(this.plugin.settings.maxToolRounds)
           .setDynamicTooltip()
           .onChange(async (value) => {

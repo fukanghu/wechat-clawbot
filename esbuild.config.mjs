@@ -10,6 +10,7 @@ const context = await esbuild.context({
   external: ["obsidian", "electron", "@codemirror/*", "@lezer/*", ...builtins],
   format: "cjs",
   target: "es2020",
+  charset: "utf8",
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,

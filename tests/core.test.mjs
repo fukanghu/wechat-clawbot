@@ -15,6 +15,12 @@ import {
   FIXED_BASE_URL,
 } from "./.build/core.mjs";
 
+import {
+  runToolLoop,
+  toolCallKey,
+  truncate,
+} from "./.build/loop.mjs";
+
 function fakeHttp(handler) {
   const calls = [];
   setHttp(async (param) => {
@@ -238,4 +244,218 @@ test("HTTP 非 2xx 会抛错", async () => {
   fakeHttp(() => ({ status: 500, text: "boom" }));
   const client = new ILinkClient({ token: "tok", baseUrl: FIXED_BASE_URL });
   await assert.rejects(() => client.getUpdates(), /HTTP 500/);
+});
+
+test("toolCallKey 归一化参数空白差异", () => {
+  assert.equal(
+    toolCallKey("search_notes", '{"query":"会议"}'),
+    toolCallKey("search_notes", '{ "query" : "会议" }'),
+  );
+  assert.notEqual(
+    toolCallKey("search_notes", '{"query":"会议"}'),
+    toolCallKey("search_notes", '{"query":"周会"}'),
+  );
+  // 非法 JSON 不抛错，保留原文。
+  assert.equal(toolCallKey("x", "not-json"), "x(not-json)");
+});
+
+test("truncate 保留短文本并截断长文本", () => {
+  assert.equal(truncate("abc", 10), "abc");
+  const long = "x".repeat(50);
+  const out = truncate(long, 10);
+  assert.ok(out.startsWith("xxxxxxxxxx"));
+  assert.match(out, /已截断/);
+  assert.match(out, /50/);
+});
+
+test("runToolLoop 执行工具并用模型文字作答", async () => {
+  const sequence = [];
+  let chatCount = 0;
+
+  const result = await runToolLoop({
+    systemPrompt: "sys",
+    userText: "记一下",
+    maxRounds: 4,
+    chat: async (messages, useTools) => {
+      sequence.push(useTools);
+      chatCount++;
+      if (chatCount === 1) {
+        return {
+          choices: [
+            {
+              message: {
+                content: null,
+                reasoning_content: "不该回传的字段",
+                tool_calls: [
+                  {
+                    id: "c1",
+                    type: "function",
+                    function: {
+                      name: "append_note",
+                      arguments: '{"path":"a.md","content":"hi"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+
+      const toolMsg = messages.find((m) => m.role === "tool");
+      assert.ok(toolMsg, "第二轮应能看到工具结果");
+      assert.equal(toolMsg.tool_call_id, "c1");
+      assert.equal(toolMsg.content, "已追加到 a.md。");
+
+      const assistant = messages.find((m) => m.role === "assistant");
+      assert.equal(assistant.reasoning_content, undefined);
+
+      return { choices: [{ message: { content: "已经记到 a.md 了。" } }] };
+    },
+    runTool: async (name, args) => {
+      assert.equal(name, "append_note");
+      assert.deepEqual(JSON.parse(args), { path: "a.md", content: "hi" });
+      return "已追加到 a.md。";
+    },
+  });
+
+  assert.equal(result, "已经记到 a.md 了。");
+  assert.deepEqual(sequence, [true, true]);
+});
+
+test("runToolLoop 拦截重复的相同工具调用", async () => {
+  let toolCalls = 0;
+  let finalToolMessages = [];
+  let chatCount = 0;
+
+  const result = await runToolLoop({
+    systemPrompt: "s",
+    userText: "u",
+    maxRounds: 3,
+    chat: async (messages, useTools) => {
+      if (!useTools) {
+        finalToolMessages = messages.filter((m) => m.role === "tool");
+        return { choices: [{ message: { content: "done" } }] };
+      }
+      chatCount++;
+      return {
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: `c${chatCount}`,
+                  type: "function",
+                  function: {
+                    name: "search_notes",
+                    arguments: '{ "query" : "会议" }',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      };
+    },
+    runTool: async () => {
+      toolCalls++;
+      return "找到 1 条";
+    },
+  });
+
+  assert.equal(result, "done");
+  assert.equal(toolCalls, 1, "相同调用只应执行一次");
+  assert.equal(finalToolMessages.length, 3);
+  assert.equal(finalToolMessages[0].content, "找到 1 条");
+  assert.ok(finalToolMessages[1].content.includes("已经执行过"));
+  assert.ok(finalToolMessages[2].content.includes("已经执行过"));
+});
+
+test("runToolLoop 到达轮数上限后强制文字作答", async () => {
+  const flags = [];
+  let chatCount = 0;
+
+  const result = await runToolLoop({
+    systemPrompt: "s",
+    userText: "整理最近的笔记",
+    maxRounds: 2,
+    chat: async (_messages, useTools) => {
+      flags.push(useTools);
+      chatCount++;
+      if (useTools) {
+        return {
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: `c${chatCount}`,
+                    type: "function",
+                    function: {
+                      name: "list_notes",
+                      arguments: `{"limit":${chatCount}}`,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+      return {
+        choices: [
+          { message: { content: "已经完成一部分，写到 日记/a.md。" } },
+        ],
+      };
+    },
+    runTool: async () => "ok",
+  });
+
+  assert.equal(result, "已经完成一部分，写到 日记/a.md。");
+  assert.deepEqual(flags, [true, true, false], "最后一次必须禁用工具");
+});
+
+test("runToolLoop 收尾也失败时给出可理解的兜底", async () => {
+  const result = await runToolLoop({
+    systemPrompt: "s",
+    userText: "u",
+    maxRounds: 1,
+    chat: async (_messages, useTools) => {
+      if (!useTools) return { choices: [{ message: { content: "" } }] };
+      return {
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  id: "c",
+                  type: "function",
+                  function: { name: "x", arguments: "{}" },
+                },
+              ],
+            },
+          },
+        ],
+      };
+    },
+    runTool: async () => "ok",
+  });
+
+  assert.match(result, /步骤太多/);
+});
+
+test("runToolLoop 模型返回为空会抛错", async () => {
+  await assert.rejects(
+    () =>
+      runToolLoop({
+        systemPrompt: "s",
+        userText: "u",
+        maxRounds: 1,
+        chat: async () => ({ choices: [] }),
+        runTool: async () => "ok",
+      }),
+    /模型返回为空/,
+  );
 });

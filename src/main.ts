@@ -6,9 +6,13 @@ import { LoginModal } from "./login-modal";
 
 interface PersistedData {
   settings?: Partial<Settings>;
+  settingsVersion?: number;
   session?: Session;
   cursor?: string;
 }
+
+/** 2：旧版本的 maxToolRounds 默认 6 偏小，升级时抬到至少 10。 */
+const SETTINGS_VERSION = 2;
 
 export default class WeChatClawBotPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
@@ -25,8 +29,20 @@ export default class WeChatClawBotPlugin extends Plugin {
   async onload(): Promise<void> {
     const data = ((await this.loadData()) ?? {}) as PersistedData;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data.settings ?? {});
+
+    // 旧版本存下来的 6 轮上限太小，长一点的语音指令会直接撞上限。
+    if ((Number(data.settingsVersion) || 1) < SETTINGS_VERSION) {
+      this.settings.maxToolRounds = Math.max(
+        Number(this.settings.maxToolRounds) || 0,
+        10,
+      );
+    }
+
     this.session = data.session;
     this.cursor = data.cursor ?? "";
+    if ((Number(data.settingsVersion) || 1) < SETTINGS_VERSION) {
+      void this.persist();
+    }
 
     this.statusBarEl = this.addStatusBarItem();
     this.statusBarEl.addClass("wechat-clawbot-statusbar");
@@ -91,6 +107,7 @@ export default class WeChatClawBotPlugin extends Plugin {
   private async persist(): Promise<void> {
     await this.saveData({
       settings: this.settings,
+      settingsVersion: SETTINGS_VERSION,
       session: this.session,
       cursor: this.cursor,
     });
@@ -195,8 +212,8 @@ export default class WeChatClawBotPlugin extends Plugin {
     try {
       const reply = await withTimeout(
         new Agent(this.app, this.settings).run(text),
-        120_000,
-        "模型响应超时（120 秒），请稍后再试，或把指令拆小一点。",
+        180_000,
+        "模型响应超时（180 秒），请稍后再试，或把指令拆小一点。",
       );
       await this.sendReply(client, from, contextToken, reply);
     } catch (e) {

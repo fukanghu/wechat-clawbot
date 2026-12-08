@@ -1,7 +1,7 @@
 {
   "id": "wechat-clawbot",
   "name": "WeChat ClawBot",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.7.2",
   "description": "在 Obsidian 内直接接入微信 ClawBot：手机微信发指令（支持语音转文字），由大模型读写你的笔记并回复，无需 WorkBuddy。",
   "author": "fukang",
