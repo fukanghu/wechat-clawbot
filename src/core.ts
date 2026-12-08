@@ -486,11 +486,22 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-/** 本地时间戳：YYYY-MM-DD HH:mm:ss */
-export function formatJournalStamp(date: Date): string {
-  const day = [date.getFullYear(), pad2(date.getMonth() + 1), pad2(date.getDate())].join("-");
-  const time = [pad2(date.getHours()), pad2(date.getMinutes()), pad2(date.getSeconds())].join(":");
-  return `${day} ${time}`;
+/** 本地日期：YYYY-MM-DD */
+export function formatJournalDate(date: Date): string {
+  return [
+    date.getFullYear(),
+    pad2(date.getMonth() + 1),
+    pad2(date.getDate()),
+  ].join("-");
+}
+
+/** 本地时间：HH:mm:ss */
+export function formatJournalTime(date: Date): string {
+  return [
+    pad2(date.getHours()),
+    pad2(date.getMinutes()),
+    pad2(date.getSeconds()),
+  ].join(":");
 }
 
 export interface JournalEntryInput {
@@ -507,10 +518,10 @@ function journalBullet(label: string, text: string): string {
   return [`- ${label}：${first}`, ...rest].join("\n");
 }
 
-/** 把一条指令+回复格式化成 Markdown 片段。 */
+/** 把一条指令+回复格式化成 Markdown 片段。日期由文件名承担，这里只写时间。 */
 export function formatJournalEntry(input: JournalEntryInput): string {
   const parts = [
-    `## ${formatJournalStamp(input.at)}`,
+    `## ${formatJournalTime(input.at)}`,
     journalBullet("我", input.userText),
   ];
   if (input.error) {
@@ -519,6 +530,18 @@ export function formatJournalEntry(input: JournalEntryInput): string {
     parts.push(journalBullet("助手", input.reply));
   }
   return `${parts.join("\n")}\n\n`;
+}
+
+/** 每天的日志笔记路径：<folder>/YYYY-MM-DD.md */
+export function journalFilePath(folder: string, date: Date): string {
+  const dir = String(folder ?? "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .join("/");
+  const name = `${formatJournalDate(date)}.md`;
+  return normalizeVaultPath(dir ? `${dir}/${name}` : name);
 }
 
 /**

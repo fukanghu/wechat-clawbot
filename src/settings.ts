@@ -11,7 +11,7 @@ export interface Settings {
   allowedUserIds: string;
   autoConnect: boolean;
   journalEnabled: boolean;
-  journalPath: string;
+  journalFolder: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowedUserIds: "",
   autoConnect: true,
   journalEnabled: true,
-  journalPath: "微信助手/日志.md",
+  journalFolder: "微信助手",
 };
 
 export class WeChatClawBotSettingTab extends PluginSettingTab {
@@ -200,15 +200,16 @@ export class WeChatClawBotSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("日志笔记路径")
-      .setDesc("Vault 相对路径，笔记不存在会自动创建。")
+      .setName("日志目录")
+      .setDesc(
+        "每天一个文件，例如 微信助手/2026-12-08.md。留空表示放在 Vault 根目录。",
+      )
       .addText((text) =>
         text
-          .setPlaceholder("微信助手/日志.md")
-          .setValue(this.plugin.settings.journalPath)
+          .setPlaceholder("微信助手")
+          .setValue(this.plugin.settings.journalFolder)
           .onChange(async (value) => {
-            this.plugin.settings.journalPath =
-              value.trim() || "微信助手/日志.md";
+            this.plugin.settings.journalFolder = value.trim();
             await this.plugin.saveSettings();
           }),
       );

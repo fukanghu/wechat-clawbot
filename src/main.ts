@@ -6,14 +6,17 @@ import { LoginModal } from "./login-modal";
 import { appendJournal } from "./journal";
 
 interface PersistedData {
-  settings?: Partial<Settings>;
+  settings?: Partial<Settings> & { journalPath?: string };
   settingsVersion?: number;
   session?: Session;
   cursor?: string;
 }
 
-/** 2：旧版本的 maxToolRounds 默认 6 偏小，升级时抬到至少 10。 */
-const SETTINGS_VERSION = 2;
+/**
+ * 2：旧版本的 maxToolRounds 默认 6 偏小，升级时抬到至少 10。
+ * 3：流水账从单文件改为按天分文件，迁移旧的 journalPath。
+ */
+const SETTINGS_VERSION = 3;
 
 export default class WeChatClawBotPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
@@ -30,18 +33,36 @@ export default class WeChatClawBotPlugin extends Plugin {
   async onload(): Promise<void> {
     const data = ((await this.loadData()) ?? {}) as PersistedData;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data.settings ?? {});
+    const version = Number(data.settingsVersion) || 1;
+    const hadSavedSettings = Boolean(
+      data.settings && Object.keys(data.settings).length > 0,
+    );
 
     // 旧版本存下来的 6 轮上限太小，长一点的语音指令会直接撞上限。
-    if ((Number(data.settingsVersion) || 1) < SETTINGS_VERSION) {
+    if (hadSavedSettings && version < 2) {
       this.settings.maxToolRounds = Math.max(
         Number(this.settings.maxToolRounds) || 0,
         10,
       );
     }
 
+    // 旧版本按单文件记录；升级后改用该文件所在的目录，按天分文件。
+    if (hadSavedSettings && version < 3) {
+      const legacy = String(data.settings?.journalPath ?? "").trim();
+      if (legacy) {
+        const parts = legacy
+          .replace(/\\/g, "/")
+          .split("/")
+          .map((part) => part.trim())
+          .filter(Boolean);
+        parts.pop(); // 去掉旧的文件名，剩下的就是目录
+        this.settings.journalFolder = parts.join("/");
+      }
+    }
+
     this.session = data.session;
     this.cursor = data.cursor ?? "";
-    if ((Number(data.settingsVersion) || 1) < SETTINGS_VERSION) {
+    if (version < SETTINGS_VERSION) {
       void this.persist();
     }
 
@@ -245,7 +266,7 @@ export default class WeChatClawBotPlugin extends Plugin {
   ): Promise<void> {
     if (!this.settings.journalEnabled) return;
     try {
-      await appendJournal(this.app, this.settings.journalPath, {
+      await appendJournal(this.app, this.settings.journalFolder, {
         userText,
         reply: failure ? undefined : reply,
         error: failure || undefined,

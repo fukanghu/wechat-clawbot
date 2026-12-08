@@ -1,5 +1,9 @@
 import { App, TFile } from "obsidian";
-import { formatJournalEntry, normalizeVaultPath } from "./core";
+import {
+  formatJournalDate,
+  formatJournalEntry,
+  journalFilePath,
+} from "./core";
 
 export interface JournalEntry {
   at?: Date;
@@ -8,15 +12,16 @@ export interface JournalEntry {
   error?: string;
 }
 
-/** 把一条指令记录追加到日志笔记；笔记或目录不存在时自动创建。 */
+/** 把一条指令记录追加到当天的日志笔记；笔记或目录不存在时自动创建。 */
 export async function appendJournal(
   app: App,
-  path: string,
+  folder: string,
   entry: JournalEntry,
 ): Promise<void> {
-  const filePath = normalizeVaultPath(path || "微信助手/日志.md");
+  const at = entry.at ?? new Date();
+  const filePath = journalFilePath(folder, at);
   const content = formatJournalEntry({
-    at: entry.at ?? new Date(),
+    at,
     userText: entry.userText,
     reply: entry.reply,
     error: entry.error,
@@ -29,7 +34,10 @@ export async function appendJournal(
     await app.vault.append(existing, content);
     return;
   }
-  await app.vault.create(filePath, `# 微信助手日志\n\n${content}`);
+  await app.vault.create(
+    filePath,
+    `# 微信助手日志 · ${formatJournalDate(at)}\n\n${content}`,
+  );
 }
 
 async function ensureFolder(app: App, filePath: string): Promise<void> {

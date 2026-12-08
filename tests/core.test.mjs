@@ -13,8 +13,10 @@ import {
   sliceSafe,
   sanitizeText,
   sanitizeDeep,
-  formatJournalStamp,
+  formatJournalDate,
+  formatJournalTime,
   formatJournalEntry,
+  journalFilePath,
   ILinkClient,
   setHttp,
   FIXED_BASE_URL,
@@ -465,9 +467,10 @@ test("runToolLoop 模型返回为空会抛错", async () => {
   );
 });
 
-test("formatJournalStamp 输出本地时间并补零", () => {
+test("formatJournalDate/Time 输出本地日期时间并补零", () => {
   const at = new Date(2026, 11, 8, 9, 5, 3);
-  assert.equal(formatJournalStamp(at), "2026-12-08 09:05:03");
+  assert.equal(formatJournalDate(at), "2026-12-08");
+  assert.equal(formatJournalTime(at), "09:05:03");
 });
 
 test("formatJournalEntry 记录多行指令和回复", () => {
@@ -479,7 +482,7 @@ test("formatJournalEntry 记录多行指令和回复", () => {
   });
   const lines = out.split("\n");
 
-  assert.equal(lines[0], "## 2026-12-08 14:03:09");
+  assert.equal(lines[0], "## 14:03:09");
   assert.equal(lines[1], "- 我：第一行");
   assert.equal(lines[2], "  第二行");
   assert.equal(lines[3], "  ");
@@ -556,4 +559,19 @@ test("splitText 切块不会劈开 emoji 且可无损拼接", () => {
     assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(part));
     assert.ok(!/(?<![\ud800-\udbff])[\udc00-\udfff]/.test(part));
   }
+});
+
+test("journalFilePath 按天生成日志笔记路径", () => {
+  const at = new Date(2026, 11, 8);
+  assert.equal(journalFilePath("微信助手", at), "微信助手/2026-12-08.md");
+  assert.equal(journalFilePath("", at), "2026-12-08.md");
+  assert.equal(
+    journalFilePath(" 微信助手/子目录/ ", at),
+    "微信助手/子目录/2026-12-08.md",
+  );
+  assert.equal(
+    journalFilePath("微信助手\\子", at),
+    "微信助手/子/2026-12-08.md",
+  );
+  assert.throws(() => journalFilePath("../坏", at));
 });
