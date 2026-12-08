@@ -1,6 +1,6 @@
 {
   "name": "obsidian-wechat-clawbot",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Obsidian plugin: WeChat ClawBot channel + LLM agent over your vault.",
   "main": "main.js",
   "scripts": {

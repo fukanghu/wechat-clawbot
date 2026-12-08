@@ -354,6 +354,87 @@ export function toImageSrc(content: string | undefined): string {
   return createQrDataUrl(s);
 }
 
+/** 高位代理项（surrogate）。 */
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * 按 UTF-16 下标切片，但不会把一个 emoji / 生僻字劈成两半。
+ * 截断工具结果时如果不处理，JSON 里会出现孤立代理项，
+ * 部分服务端会直接返回 400 invalid high surrogate。
+ */
+export function sliceSafe(text: string, start: number, end?: number): string {
+  const s = String(text ?? "");
+  const len = s.length;
+  let from = Math.max(0, Math.min(len, start));
+  let to = end === undefined ? len : Math.max(from, Math.min(len, end));
+
+  if (
+    from > 0 &&
+    from < len &&
+    isHighSurrogate(s.charCodeAt(from - 1)) &&
+    isLowSurrogate(s.charCodeAt(from))
+  ) {
+    from--;
+  }
+  if (
+    to > 0 &&
+    to < len &&
+    isHighSurrogate(s.charCodeAt(to - 1)) &&
+    isLowSurrogate(s.charCodeAt(to))
+  ) {
+    to++;
+  }
+
+  return s.slice(from, to);
+}
+
+/** 把落单的代理项替换成 U+FFFD，保证字符串可以安全地编码成 JSON。 */
+export function sanitizeText(text: string): string {
+  const s = String(text ?? "");
+  if (!/[\ud800-\udfff]/.test(s)) return s;
+
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (isHighSurrogate(code)) {
+      const next = s.charCodeAt(i + 1);
+      if (isLowSurrogate(next)) {
+        out += s[i] + s[i + 1];
+        i++;
+      } else {
+        out += "\ufffd";
+      }
+    } else if (isLowSurrogate(code)) {
+      out += "\ufffd";
+    } else {
+      out += s[i];
+    }
+  }
+  return out;
+}
+
+/** 递归清理对象/数组里的所有字符串，发请求前兜底用。 */
+export function sanitizeDeep<T>(value: T): T {
+  if (typeof value === "string") return sanitizeText(value) as unknown as T;
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = sanitizeDeep(item);
+    }
+    return out as unknown as T;
+  }
+  return value;
+}
+
 /** 把长回复按行切块，避免超过微信文本长度。 */
 export function splitText(text: string, max: number): string[] {
   const s = String(text ?? "").trim();
@@ -369,8 +450,12 @@ export function splitText(text: string, max: number): string[] {
         out.push(buf);
         buf = "";
       }
-      for (let i = 0; i < line.length; i += max) {
-        out.push(line.slice(i, i + max));
+      let i = 0;
+      while (i < line.length) {
+        const chunk = sliceSafe(line, i, i + max);
+        out.push(chunk);
+        // sliceSafe 可能为了不劈开代理对而多取一个字符，按实际长度前进。
+        i += chunk.length;
       }
       continue;
     }

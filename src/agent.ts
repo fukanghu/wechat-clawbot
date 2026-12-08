@@ -2,6 +2,7 @@ import { App, requestUrl } from "obsidian";
 import { Settings } from "./settings";
 import { TOOLS, executeTool } from "./tools";
 import { AgentMessage, runToolLoop } from "./loop";
+import { sanitizeDeep } from "./core";
 
 /**
  * 一个极简的 function-calling agent：
@@ -59,7 +60,7 @@ export class Agent {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.settings.apiKey}`,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(sanitizeDeep(body)),
       throw: false,
     });
 

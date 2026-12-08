@@ -10,6 +10,9 @@ import {
   splitText,
   normalizeVaultPath,
   clamp,
+  sliceSafe,
+  sanitizeText,
+  sanitizeDeep,
   formatJournalStamp,
   formatJournalEntry,
   ILinkClient,
@@ -502,4 +505,55 @@ test("formatJournalEntry 规范化 CRLF", () => {
   });
   assert.ok(out.includes("- 我：a\n  b"));
   assert.ok(!out.includes("\r"));
+});
+
+test("sliceSafe 不会劈开 emoji 代理对", () => {
+  const s = "a😀b";
+  assert.equal(sliceSafe(s, 0, 2), "a😀");
+  assert.equal(sliceSafe(s, 2), "😀b");
+  assert.equal(sliceSafe(s, 0, 1), "a");
+  assert.equal(sliceSafe(s, 3), "b");
+  assert.equal(sliceSafe("abc", 1, 2), "b");
+  assert.equal(sliceSafe("abc", -5, 99), "abc");
+});
+
+test("sanitizeText 替换落单代理项但保留正常 emoji", () => {
+  assert.equal(sanitizeText("a\uD83Db"), "a\ufffdb");
+  assert.equal(sanitizeText("a\uDC00b"), "a\ufffdb");
+  assert.equal(sanitizeText("a😀b"), "a😀b");
+  assert.equal(sanitizeText("😀"), "😀");
+  assert.equal(sanitizeText("普通文本"), "普通文本");
+});
+
+test("sanitizeDeep 递归清理数组和对象里的字符串", () => {
+  const cleaned = sanitizeDeep({
+    a: ["x\uD800", 1, { b: "\uDFFF" }],
+    ok: "fine",
+    nil: null,
+    flag: true,
+  });
+  assert.deepEqual(cleaned, {
+    a: ["x\ufffd", 1, { b: "\ufffd" }],
+    ok: "fine",
+    nil: null,
+    flag: true,
+  });
+});
+
+test("truncate 截在 emoji 中间时保留完整字符", () => {
+  const source = "a".repeat(9) + "😀" + "b".repeat(10);
+  const out = truncate(source, 10);
+  assert.ok(out.includes("😀"));
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(out));
+  assert.ok(!/(?<![\ud800-\udbff])[\udc00-\udfff]/.test(out));
+});
+
+test("splitText 切块不会劈开 emoji 且可无损拼接", () => {
+  const line = "a".repeat(9) + "😀" + "b".repeat(15);
+  const parts = splitText(line, 10);
+  assert.equal(parts.join(""), line);
+  for (const part of parts) {
+    assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(part));
+    assert.ok(!/(?<![\ud800-\udbff])[\udc00-\udfff]/.test(part));
+  }
 });

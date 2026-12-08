@@ -5,6 +5,8 @@
  * 不需要启动 Obsidian，也不需要真实模型。
  */
 
+import { sliceSafe } from "./core";
+
 export interface AgentMessage {
   role: "system" | "user" | "assistant" | "tool";
   content?: string | null;
@@ -39,7 +41,7 @@ const FALLBACK_TEXT =
 export function truncate(text: string, max: number): string {
   const s = String(text ?? "");
   if (s.length <= max) return s;
-  return `${s.slice(0, max)}\n\n…（工具结果过长，已截断，共 ${s.length} 字符）`;
+  return `${sliceSafe(s, 0, max)}\n\n…（工具结果过长，已截断，共 ${s.length} 字符）`;
 }
 
 /**

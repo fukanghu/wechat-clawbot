@@ -1,5 +1,5 @@
 import { App, TFile } from "obsidian";
-import { clamp, normalizeVaultPath } from "./core";
+import { clamp, normalizeVaultPath, sliceSafe } from "./core";
 
 /** OpenAI 兼容的函数调用 schema。 */
 export const TOOLS = [
@@ -194,7 +194,7 @@ async function searchNotes(app: App, args: any): Promise<string> {
     if (idx >= 0) {
       const start = Math.max(0, idx - 60);
       const end = Math.min(content.length, idx + query.length + 80);
-      snippet = `…${content.slice(start, end).replace(/\s+/g, " ").trim()}…`;
+      snippet = `…${sliceSafe(content, start, end).replace(/\s+/g, " ").trim()}…`;
     }
     hits.push(`### ${file.path}\n${snippet || "（文件名匹配）"}`);
   }
@@ -211,7 +211,7 @@ async function readNote(app: App, args: any): Promise<string> {
   const content = await app.vault.read(file);
   const max = 12000;
   if (content.length <= max) return content || "（笔记为空）";
-  return `${content.slice(0, max)}\n\n…（已截断，原文共 ${content.length} 字符）`;
+  return `${sliceSafe(content, 0, max)}\n\n…（已截断，原文共 ${content.length} 字符）`;
 }
 
 async function createNote(app: App, args: any): Promise<string> {
