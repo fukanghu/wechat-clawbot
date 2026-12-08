@@ -6,6 +6,8 @@
  * 这样 `npm test` 可以在 Node 里直接跑，不需要启动 Obsidian。
  */
 
+import qrcode from "qrcode-generator";
+
 export const FIXED_BASE_URL = "https://ilinkai.weixin.qq.com";
 export const ILINK_BOT_TYPE = "3";
 export const CHANNEL_VERSION = "1.0.0";
@@ -302,12 +304,26 @@ export function extractInboundText(msg: any): string {
   return parts.join("\n").trim();
 }
 
-/** 把二维码字段转成 <img> 能用的 src。 */
+const IMAGE_URL_RE = /\.(png|jpe?g|gif|webp|svg)(\?|#|$)/i;
+
+/** 把任意字符串编码成二维码 GIF data URL（本地生成，不经过第三方）。 */
+export function createQrDataUrl(
+  content: string,
+  cellSize = 6,
+  margin = 2,
+): string {
+  const qr = qrcode(0, "M");
+  qr.addData(content);
+  qr.make();
+  return qr.createDataURL(cellSize, margin);
+}
+
+/** 把二维码接口返回的内容转成 <img> 能用的 src。 */
 export function toImageSrc(content: string | undefined): string {
   const s = String(content ?? "").trim();
   if (!s) return "";
-  if (s.startsWith("data:") || /^https?:\/\//i.test(s)) return s;
-  if (s.startsWith("//")) return `https:${s}`;
+  if (s.startsWith("data:image/")) return s;
+
   if (s.startsWith("<")) {
     const match = s.match(/src=["']([^"']+)["']/i);
     if (match) return match[1];
@@ -316,7 +332,7 @@ export function toImageSrc(content: string | undefined): string {
     }
   }
 
-  // 先按 base64 魔数识别，避免把以 "/9j/" 开头的 JPEG base64 误当成相对路径。
+  // 已经是一张 base64 图片时直接用。
   const b64 = s.replace(/\s+/g, "");
   let mime = "";
   if (b64.startsWith("iVBORw0KGgo")) mime = "image/png";
@@ -325,9 +341,17 @@ export function toImageSrc(content: string | undefined): string {
   else if (b64.startsWith("UklGR")) mime = "image/webp";
   if (mime) return `data:${mime};base64,${b64}`;
 
-  if (s.startsWith("/")) return new URL(s, FIXED_BASE_URL).toString();
+  // 明确的图片 URL 直接用。
+  if (/^https?:\/\//i.test(s) && IMAGE_URL_RE.test(s)) return s;
+  if (s.startsWith("//") && IMAGE_URL_RE.test(s)) return `https:${s}`;
+  if (s.startsWith("/") && IMAGE_URL_RE.test(s)) {
+    return new URL(s, FIXED_BASE_URL).toString();
+  }
 
-  return `data:image/png;base64,${b64}`;
+  // 其余情况：这段字符串是二维码要承载的内容。
+  // 微信 ClawBot 实际返回的是 liteapp 链接，例如
+  // https://liteapp.weixin.qq.com/q/xxxx?qrcode=...&bot_type=3
+  return createQrDataUrl(s);
 }
 
 /** 把长回复按行切块，避免超过微信文本长度。 */

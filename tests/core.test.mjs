@@ -86,7 +86,7 @@ test("extractInboundText 处理文本/语音/图片/文件", () => {
   assert.equal(extractInboundText(undefined), "");
 });
 
-test("toImageSrc 兼容 data/http/base64/svg/img", () => {
+test("toImageSrc 兼容图片并能为链接生成二维码", () => {
   assert.equal(toImageSrc("data:image/png;base64,AAA"), "data:image/png;base64,AAA");
   assert.equal(toImageSrc("https://x.test/qr.png"), "https://x.test/qr.png");
   assert.equal(
@@ -106,6 +106,14 @@ test("toImageSrc 兼容 data/http/base64/svg/img", () => {
   );
   assert.equal(toImageSrc("//cdn.test/qr.png"), "https://cdn.test/qr.png");
   assert.ok(toImageSrc("<svg></svg>").startsWith("data:image/svg+xml"));
+
+  // ClawBot 真实返回的是 liteapp 链接，应被编码成本地二维码，而不是当图片 URL。
+  const qr = toImageSrc(
+    "https://liteapp.weixin.qq.com/q/7GiQu1?qrcode=abc&bot_type=3",
+  );
+  assert.ok(qr.startsWith("data:image/gif;base64,"), qr.slice(0, 30));
+  assert.ok(qr.length > 500);
+
   assert.equal(toImageSrc(""), "");
 });
 
