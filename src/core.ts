@@ -1,0 +1,401 @@
+/**
+ * core.ts —— 不依赖 Obsidian 的纯逻辑：
+ *   - ClawBot / iLink 协议常量与客户端（HTTP 通过 setHttp 注入，便于测试）
+ *   - 消息解析、二维码转换、文本切分、Vault 路径规范化
+ *
+ * 这样 `npm test` 可以在 Node 里直接跑，不需要启动 Obsidian。
+ */
+
+export const FIXED_BASE_URL = "https://ilinkai.weixin.qq.com";
+export const ILINK_BOT_TYPE = "3";
+export const CHANNEL_VERSION = "1.0.0";
+export const DEFAULT_LONG_POLL_MS = 35_000;
+
+export const MessageType = { NONE: 0, USER: 1, BOT: 2 } as const;
+
+export const MessageItemType = {
+  TEXT: 1,
+  IMAGE: 2,
+  VOICE: 3,
+  FILE: 4,
+  VIDEO: 5,
+} as const;
+
+export interface Session {
+  token: string;
+  baseUrl: string;
+  botId?: string;
+  userId?: string;
+}
+
+export interface QrCodeResponse {
+  qrcode: string;
+  qrcode_img_content?: string;
+  ret?: number;
+  errcode?: number;
+  errmsg?: string;
+}
+
+export interface QrStatusResponse {
+  status: string;
+  bot_token?: string;
+  ilink_bot_id?: string;
+  baseurl?: string;
+  ilink_user_id?: string;
+  redirect_host?: string;
+  errcode?: number;
+  errmsg?: string;
+}
+
+export interface HttpResponse {
+  status: number;
+  text: string;
+}
+
+export interface HttpRequestParam {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export type HttpRequest = (param: HttpRequestParam) => Promise<HttpResponse>;
+
+let httpImpl: HttpRequest | null = null;
+
+/** 由 Obsidian 侧（ilink.ts）注入 requestUrl；测试里注入假的实现。 */
+export function setHttp(fn: HttpRequest): void {
+  httpImpl = fn;
+}
+
+export function buildClientVersion(version: string): number {
+  const parts = String(version).split(".").map((p) => parseInt(p, 10) || 0);
+  const major = parts[0] || 0;
+  const minor = parts[1] || 0;
+  const patch = parts[2] || 0;
+  return ((major & 0xff) << 16) | ((minor & 0xff) << 8) | (patch & 0xff);
+}
+
+export const CLIENT_VERSION_INT = buildClientVersion(CHANNEL_VERSION);
+
+/** 随机 uint32 → 十进制字符串 → base64，用于防重放。 */
+export function randomWechatUin(): string {
+  const buf = new Uint8Array(4);
+  crypto.getRandomValues(buf);
+  const uint32 =
+    ((buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3]) >>> 0;
+  return btoa(String(uint32));
+}
+
+export function normalizeBase(base: string): string {
+  const b = String(base ?? "").trim();
+  if (!b) return FIXED_BASE_URL;
+  return /^https?:\/\//i.test(b) ? b : `https://${b}`;
+}
+
+export function joinUrl(base: string, endpoint: string): string {
+  if (/^https?:\/\//i.test(endpoint)) return endpoint;
+  const b = normalizeBase(base);
+  return new URL(endpoint, b.endsWith("/") ? b : `${b}/`).toString();
+}
+
+export class ILinkClient {
+  session: Session;
+
+  constructor(session: Session) {
+    this.session = session;
+  }
+
+  private baseInfo() {
+    return { channel_version: CHANNEL_VERSION, bot_agent: "ObsidianClawBot/0.1.0" };
+  }
+
+  private commonHeaders(): Record<string, string> {
+    return {
+      "iLink-App-Id": "bot",
+      "iLink-App-ClientVersion": String(CLIENT_VERSION_INT),
+    };
+  }
+
+  private authHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      AuthorizationType: "ilink_bot_token",
+      "X-WECHAT-UIN": randomWechatUin(),
+      ...this.commonHeaders(),
+    };
+    if (this.session.token) headers.Authorization = `Bearer ${this.session.token}`;
+    return headers;
+  }
+
+  private async post(
+    endpoint: string,
+    body: unknown,
+    opts: { base?: string } = {},
+  ): Promise<any> {
+    if (!httpImpl) throw new Error("HTTP 适配器未注入（调用 setHttp）");
+    const base = opts.base || this.session.baseUrl || FIXED_BASE_URL;
+    const res = await httpImpl({
+      url: joinUrl(base, endpoint),
+      method: "POST",
+      headers: this.authHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`HTTP ${res.status} ${endpoint}: ${res.text.slice(0, 200)}`);
+    }
+    try {
+      return JSON.parse(res.text);
+    } catch {
+      throw new Error(`响应不是 JSON（${endpoint}）：${res.text.slice(0, 200)}`);
+    }
+  }
+
+  private async get(
+    endpoint: string,
+    opts: { base?: string } = {},
+  ): Promise<any> {
+    if (!httpImpl) throw new Error("HTTP 适配器未注入（调用 setHttp）");
+    const base = opts.base || this.session.baseUrl || FIXED_BASE_URL;
+    const res = await httpImpl({
+      url: joinUrl(base, endpoint),
+      method: "GET",
+      headers: this.commonHeaders(),
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`HTTP ${res.status} ${endpoint}: ${res.text.slice(0, 200)}`);
+    }
+    try {
+      return JSON.parse(res.text);
+    } catch {
+      throw new Error(`响应不是 JSON（${endpoint}）：${res.text.slice(0, 200)}`);
+    }
+  }
+
+  async getBotQrcode(localTokenList: string[] = []): Promise<QrCodeResponse> {
+    return this.post(
+      `ilink/bot/get_bot_qrcode?bot_type=${encodeURIComponent(ILINK_BOT_TYPE)}`,
+      { local_token_list: localTokenList },
+    );
+  }
+
+  async getQrcodeStatus(
+    qrcode: string,
+    opts: { verifyCode?: string; base?: string } = {},
+  ): Promise<QrStatusResponse> {
+    let endpoint = `ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(qrcode)}`;
+    if (opts.verifyCode) {
+      endpoint += `&verify_code=${encodeURIComponent(opts.verifyCode)}`;
+    }
+    try {
+      return await this.get(endpoint, { base: opts.base });
+    } catch {
+      // 长轮询超时/网络抖动都按 wait 处理。
+      return { status: "wait" };
+    }
+  }
+
+  async getUpdates(getUpdatesBuf = ""): Promise<any> {
+    return this.post("ilink/bot/getupdates", {
+      get_updates_buf: getUpdatesBuf,
+      base_info: this.baseInfo(),
+    });
+  }
+
+  async sendText(params: {
+    to: string;
+    text: string;
+    contextToken?: string;
+    runId?: string;
+  }): Promise<any> {
+    const items = params.text
+      ? [{ type: MessageItemType.TEXT, text_item: { text: params.text } }]
+      : [];
+    const resp = await this.post("ilink/bot/sendmessage", {
+      msg: {
+        from_user_id: "",
+        to_user_id: params.to,
+        client_id: `obsidian-clawbot-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 10)}`,
+        message_type: MessageType.BOT,
+        message_state: 2,
+        context_token: params.contextToken || undefined,
+        run_id: params.runId || undefined,
+        ...(items.length ? { item_list: items } : {}),
+      },
+      base_info: this.baseInfo(),
+    });
+    if (resp?.ret && resp.ret !== 0) {
+      const err: any = new Error(
+        `发送失败 ret=${resp.ret} errmsg=${resp.errmsg ?? "(none)"}`,
+      );
+      if (
+        resp.ret === -2 ||
+        String(resp.errmsg ?? "").includes("prepare failed")
+      ) {
+        err.throttled = true;
+      }
+      throw err;
+    }
+    return resp;
+  }
+
+  async getConfig(ilinkUserId: string, contextToken?: string): Promise<any> {
+    return this.post("ilink/bot/getconfig", {
+      ilink_user_id: ilinkUserId,
+      ...(contextToken ? { context_token: contextToken } : {}),
+      base_info: this.baseInfo(),
+    });
+  }
+
+  async sendTyping(params: {
+    ilinkUserId: string;
+    typingTicket: string;
+    status?: number;
+  }): Promise<void> {
+    await this.post("ilink/bot/sendtyping", {
+      ilink_user_id: params.ilinkUserId,
+      typing_ticket: params.typingTicket,
+      status: params.status ?? 1,
+      base_info: this.baseInfo(),
+    });
+  }
+
+  async notifyStop(): Promise<void> {
+    try {
+      await this.post("ilink/bot/msg/notifystop", {
+        base_info: this.baseInfo(),
+      });
+    } catch {
+      // 退出时通知失败无所谓。
+    }
+  }
+}
+
+/** 从入站消息里抽出人类可读文本（语音优先用微信侧转写）。 */
+export function extractInboundText(msg: any): string {
+  const parts: string[] = [];
+  for (const item of msg?.item_list ?? []) {
+    switch (item?.type) {
+      case MessageItemType.TEXT:
+        if (item.text_item?.text) parts.push(String(item.text_item.text));
+        break;
+      case MessageItemType.VOICE:
+        parts.push(
+          item.voice_item?.text ? `[语音] ${item.voice_item.text}` : "[语音]",
+        );
+        break;
+      case MessageItemType.IMAGE:
+        parts.push("[图片]");
+        break;
+      case MessageItemType.FILE:
+        parts.push(`[文件] ${item.file_item?.file_name ?? ""}`.trim());
+        break;
+      case MessageItemType.VIDEO:
+        parts.push("[视频]");
+        break;
+      default:
+        break;
+    }
+  }
+  return parts.join("\n").trim();
+}
+
+/** 把二维码字段转成 <img> 能用的 src。 */
+export function toImageSrc(content: string | undefined): string {
+  const s = String(content ?? "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:") || /^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("//")) return `https:${s}`;
+  if (s.startsWith("<")) {
+    const match = s.match(/src=["']([^"']+)["']/i);
+    if (match) return match[1];
+    if (s.startsWith("<svg")) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
+    }
+  }
+
+  // 先按 base64 魔数识别，避免把以 "/9j/" 开头的 JPEG base64 误当成相对路径。
+  const b64 = s.replace(/\s+/g, "");
+  let mime = "";
+  if (b64.startsWith("iVBORw0KGgo")) mime = "image/png";
+  else if (b64.startsWith("/9j/")) mime = "image/jpeg";
+  else if (b64.startsWith("R0lGOD")) mime = "image/gif";
+  else if (b64.startsWith("UklGR")) mime = "image/webp";
+  if (mime) return `data:${mime};base64,${b64}`;
+
+  if (s.startsWith("/")) return new URL(s, FIXED_BASE_URL).toString();
+
+  return `data:image/png;base64,${b64}`;
+}
+
+/** 把长回复按行切块，避免超过微信文本长度。 */
+export function splitText(text: string, max: number): string[] {
+  const s = String(text ?? "").trim();
+  if (!s) return [];
+  if (s.length <= max) return [s];
+
+  const out: string[] = [];
+  let buf = "";
+
+  for (const line of s.split("\n")) {
+    if (line.length > max) {
+      if (buf) {
+        out.push(buf);
+        buf = "";
+      }
+      for (let i = 0; i < line.length; i += max) {
+        out.push(line.slice(i, i + max));
+      }
+      continue;
+    }
+    if (buf && buf.length + line.length + 1 > max) {
+      out.push(buf);
+      buf = line;
+    } else {
+      buf = buf ? `${buf}\n${line}` : line;
+    }
+  }
+
+  if (buf) out.push(buf);
+  return out;
+}
+
+export function clamp(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(n)));
+}
+
+/**
+ * 规范化为 Vault 相对路径。
+ * - 反斜杠转正斜杠、合并重复斜杠、去掉首尾斜杠
+ * - 禁止 . 和 ..
+ * - 文件默认补 .md
+ */
+export function normalizeVaultPath(
+  input: unknown,
+  opts: { folder?: boolean } = {},
+): string {
+  let p = String(input ?? "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/\/{2,}/g, "/");
+  while (p.startsWith("/")) p = p.slice(1);
+  p = p.replace(/\/+$/, "");
+  if (!p) throw new Error("路径为空");
+
+  const segments = p.split("/");
+  if (segments.some((seg) => seg === ".." || seg === ".")) {
+    throw new Error("路径不能包含 . 或 ..");
+  }
+
+  if (!opts.folder && !/\.md$/i.test(p)) p += ".md";
+  return p;
+}

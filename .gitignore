@@ -1,0 +1,9 @@
+node_modules/
+main.js
+*.map
+.DS_Store
+data.json
+tests/.build/
+dist/
+release/
+.obsidian/

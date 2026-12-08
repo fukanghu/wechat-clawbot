@@ -1,0 +1,28 @@
+{
+  "name": "obsidian-wechat-clawbot",
+  "version": "0.1.0",
+  "description": "Obsidian plugin: WeChat ClawBot channel + LLM agent over your vault.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "node scripts/test.mjs",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "wechat",
+    "clawbot",
+    "ilink",
+    "agent"
+  ],
+  "author": "fukang",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.23.0",
+    "obsidian": "^1.7.2",
+    "typescript": "^5.5.0"
+  }
+}

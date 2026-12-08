@@ -1,0 +1,77 @@
+.wechat-clawbot-statusbar {
+  font-variant-numeric: tabular-nums;
+}
+
+.wechat-clawbot-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 12px 14px;
+  margin: 8px 0 16px;
+  background: var(--background-secondary);
+}
+
+.wechat-clawbot-status-line {
+  font-size: var(--font-ui-medium);
+  margin-bottom: 8px;
+}
+
+.wechat-clawbot-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.wechat-clawbot-actions button {
+  cursor: pointer;
+}
+
+.wechat-clawbot-muted {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.wechat-clawbot-prompt {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+.wechat-clawbot-modal {
+  text-align: center;
+}
+
+.wechat-clawbot-qr {
+  display: block;
+  width: 240px;
+  height: 240px;
+  margin: 12px auto;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px;
+}
+
+.wechat-clawbot-status {
+  margin: 12px 0;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.wechat-clawbot-code {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 12px 0;
+}
+
+.wechat-clawbot-code input {
+  width: 200px;
+}
+
+.wechat-clawbot-modal .wechat-clawbot-actions {
+  justify-content: center;
+  margin-top: 8px;
+}

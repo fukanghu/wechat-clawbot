@@ -1,0 +1,156 @@
+# WeChat ClawBot for Obsidian
+
+在 Obsidian 桌面端内直接接入**微信 ClawBot**：手机微信发指令（文字或语音），
+由你自己配置的大模型读写 Vault 里的笔记，并把结果回复到微信。
+
+**不需要 WorkBuddy，也不需要 OpenClaw。** 插件自己实现了腾讯官方的
+iLink / ClawBot 消息通道。
+
+## 它是怎么工作的
+
+```
+手机微信 ──(ClawBot 官方通道)──▶ 插件（Obsidian 桌面端）
+                                     │
+                                     ├─ ilink 客户端：扫码登录 / 长轮询收消息 / 发消息
+                                     ├─ Agent：OpenAI 兼容接口 + 函数调用
+                                     └─ Vault API：读 / 搜 / 建 / 追加 / 覆盖笔记
+```
+
+- 通道：`ilinkai.weixin.qq.com`，纯 HTTP/JSON，长轮询（出站），**不需要公网 IP、隧道或回调地址**。
+- 模型：任何 OpenAI 兼容接口（DeepSeek / 通义 / OpenAI / 本地 Ollama…）。
+- 数据：笔记只在本机，模型请求只带当前指令和必要上下文。
+
+## 安装
+
+### 方式一：下载 Release（推荐）
+
+1. 打开本项目的 GitHub **Releases**，下载最新的
+   `wechat-clawbot-<版本>.zip`（或单独下载 `manifest.json`、`main.js`、`styles.css`）。
+2. 解压到：
+
+   ```
+   <你的Vault>/.obsidian/plugins/wechat-clawbot/
+   ```
+
+   目录里应当正好有 `manifest.json`、`main.js`、`styles.css` 三个文件。
+3. Obsidian → 设置 → 第三方插件 → 关闭安全模式 → **重新加载** → 启用 **WeChat ClawBot**。
+
+### 方式二：从源码构建
+
+1. 确认 Obsidian 是**桌面版**（Windows / macOS），版本 ≥ 1.7.2。
+2. 把本仓库放到 `你的Vault/.obsidian/plugins/wechat-clawbot/`，或软链过去。
+3. 安装依赖并构建：
+
+   ```bash
+   npm install
+   npm test        # 13 项离线测试
+   npm run build   # 生成 main.js
+   npm run package # 可选：生成 release/wechat-clawbot-<版本>.zip
+   ```
+
+4. 启用插件。
+
+> 开发时用 `npm run dev`，会监听 `src/` 并自动重建 `main.js`。
+
+## 配置
+
+设置 → 微信 ClawBot：
+
+| 项 | 说明 |
+|---|---|
+| API 地址 | 例如 `https://api.deepseek.com/v1` |
+| API Key | 你的模型 Key，存在本机插件数据里 |
+| 模型名称 | 例如 `deepseek-chat` |
+| 系统提示词 | 助手身份与操作规则 |
+| 允许的微信用户 ID | 留空=允许所有能给 bot 发消息的人；建议填自己 |
+
+## 连接微信
+
+1. 确保手机微信版本 ≥ 8.0.70，且「我 → 设置 → 插件」里有 **微信 ClawBot** 入口。
+2. 点插件设置里的「连接微信」，弹出二维码。
+3. 手机微信：我 → 设置 → 插件 → 微信 ClawBot → 扫一扫，扫二维码并确认。
+4. 连接成功后，在微信里给这个 bot 发消息即可。
+
+> 入口是账号级灰度。没有 ClawBot 入口的微信账号无法使用这条通道。
+
+## 用法示例
+
+- 「把今天的会议要点记到 日记/2026-12-08.md」
+- 「搜一下项目排期，告诉我最近改了哪些」
+- 「在 读书笔记/原则.md 末尾追加：决策要可逆」
+- 直接发语音，微信会先转成文字再下发。
+
+## 重要限制
+
+- **只支持桌面端**：插件依赖桌面 Obsidian 的运行时，手机版 Obsidian 用不了。
+- **Obsidian 必须保持运行**：插件不是独立后台服务；Cmd+Q 退出后 bot 就离线了。
+- **仅单聊**，不支持群聊。
+- **24 小时窗口**：被动回复没问题；主动推送必须在用户发消息后 24 小时内。
+- **语音依赖微信转写**：微信给了 `voice_item.text` 就用，没给只会收到 `[语音]`。
+- **主动推送有频率限制**：本插件只在收到消息后回复，不主动打扰。
+- **合规**：走腾讯官方 ClawBot 通道，遵守《微信 ClawBot 功能使用条款》。腾讯保留限流和终止连接的权利。
+
+## 安全建议
+
+- 给 Vault 做 git 或定期备份，模型误操作时可回滚。
+- 在「允许的微信用户 ID」里填自己的 ID（第一次连接后从开发者控制台看
+  `[clawbot] 收到消息 from_user_id=...`）。
+- 默认只暴露读 / 搜 / 建 / 追加 / 覆盖，不提供删除、重命名和任意命令执行。
+
+## 文件结构
+
+```
+.
+├── manifest.json
+├── main.js              # 构建产物（不入库，由 CI / npm run build 生成）
+├── styles.css
+├── src/
+│   ├── main.ts          # 插件入口、收发循环、消息分发
+│   ├── core.ts          # 纯逻辑：iLink 协议客户端、消息解析、路径规范化
+│   ├── ilink.ts         # 把 Obsidian requestUrl 注入 core
+│   ├── agent.ts         # OpenAI 兼容 function-calling agent
+│   ├── tools.ts         # Vault 读写工具
+│   ├── settings.ts      # 设置页
+│   └── login-modal.ts   # 扫码登录
+├── tests/               # 离线测试（模拟 iLink 服务端）
+├── scripts/             # 测试与打包脚本
+├── .github/workflows/   # CI + tag 自动发 Release
+├── esbuild.config.mjs
+└── package.json
+```
+
+## 发布到 GitHub
+
+仓库已经带了 CI 和 Release 工作流：
+
+1. 在 GitHub 新建一个空仓库（不要勾选 README）。
+2. 关联并推送：
+
+   ```bash
+   git remote add origin git@github.com:<你的用户名>/wechat-clawbot.git
+   git push -u origin main
+   ```
+
+3. 打 tag 触发自动发版：
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+   Actions 会跑测试、构建，并把 `main.js`、`manifest.json`、`styles.css`
+   和 zip 一起挂到 Release 上。之后别人（或你自己）直接下载 zip 解压即可。
+
+## 测试覆盖
+
+`npm test` 不启动 Obsidian，直接用 Node 跑 13 项检查：
+
+- 协议版本编码、`X-WECHAT-UIN` 生成
+- 文本/语音/图片/文件消息解析
+- 二维码 base64 / URL / SVG / `<img>` 兼容
+- 长文本切块、路径规范化与 `..` 拦截
+- 登录请求的 URL / 头 / body
+- 收消息回带游标和 Bearer token
+- 发消息的 `to_user_id` / `context_token` / item 结构
+- 限流错误 `ret=-2` 的 `throttled` 标记
+- 长轮询异常按 `wait` 处理、HTTP 非 2xx 抛错
